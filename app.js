@@ -1,5 +1,5 @@
 // FitApp: weight, workouts, food, body, sleep, water -> timestamped records -> data/records.json in the private data repo.
-const VERSION = '2026-11-18 00:00 UTC'; // auto-stamped by .git/hooks/pre-commit
+const VERSION = '2026-11-29 19:19 UTC'; // auto-stamped by .git/hooks/pre-commit
 const REPO = 'samcbarth/fitapp-data'; // private; the app itself is served from public samcbarth/fitapp
 const PATH = 'data/records.json';
 const KEY = 'fitapp.v2';
@@ -614,18 +614,22 @@ async function enablePush() {
 }
 // On every app open: if the reminder job reported the subscription dead (HTTP 410), or Chrome rotated it,
 // make a new one and save it, so reminders fix themselves without a trip to Settings.
+// A device that never tapped Turn on reminders (or lost that local flag) still takes over when the repo says
+// the subscription is dead: nobody gets reminders in that state, so any device with notifications allowed is better.
 async function healPush() {
-  if (!token || !ld('fitapp.push', false) || !('Notification' in window) || Notification.permission !== 'granted' || !('serviceWorker' in navigator)) return;
+  if (!token || !('Notification' in window) || Notification.permission !== 'granted' || !('serviceWorker' in navigator)) return;
+  const on = ld('fitapp.push', false);
   try {
     const g = await fetch(api('data/push.json'), { headers: { ...ghHeaders(), Accept: 'application/vnd.github.raw' }, cache: 'no-store' });
     const remote = g.ok ? await g.json() : null;
+    if (!on && !remote?.dead) return;
     const reg = await navigator.serviceWorker.ready;
     const cur = await reg.pushManager.getSubscription();
     const why = !remote ? 'no subscription saved in the repo' : remote.dead ? `the reminder job got "${remote.dead}"`
       : !cur ? 'Chrome dropped the subscription' : remote.subscription?.endpoint !== cur.endpoint ? 'Chrome changed the subscription' : '';
     if (!why) { sv('fitapp.pushDead', false); return; }
     await saveSub(await freshSub(), 'renew push subscription (' + why + ')');
-    sv('fitapp.pushDead', false); status = `Reminders were broken (${why}). Re-registered this phone automatically.`; render();
+    sv('fitapp.push', true); sv('fitapp.pushDead', false); status = `Reminders were broken (${why}). Re-registered this phone automatically.`; render();
   } catch (e) { sv('fitapp.pushDead', true); status = 'Reminders need attention: ' + e.message + '. Open Settings > Reminders.'; render(); }
 }
 // real test: ask GitHub to run the reminder job now with a test message (same path as the scheduled reminders)
